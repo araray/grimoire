@@ -140,3 +140,11 @@ class TestValidateRepo:
         # has requires_runes. Our fixture greet spell doesn't.
         # So it should be clean.
         assert result.ok or any("not found" in d.message for d in result.errors)
+
+
+def test_missing_host_rune_is_a_field_specific_error(grimoire_repo_dir):
+    repo = GrimoireRepo.load(grimoire_repo_dir)
+    spell = repo.list_spells()[0]
+    spell.requires_runes = ["host/read"]
+    missing, = [d for d in validate_repo(repo).errors if d.artifact_id == spell.id]
+    assert missing.field == "requires_runes" and "host/read" in missing.message

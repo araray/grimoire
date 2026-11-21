@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
+from grimoire.exceptions import ArtifactNotFoundError
 from grimoire.models import Bundle, RuneSpec, SkillDoc, Spell, VariableSensitivity
 from grimoire.store.repo import GrimoireRepo
 
@@ -183,11 +184,12 @@ def validate_repo(repo: GrimoireRepo) -> ValidationResult:
         for rune_id in spell.requires_runes:
             try:
                 repo.get_rune(rune_id)
-            except Exception:
+            except Exception as exc:
                 result.add(
                     Severity.ERROR,
                     f"Spell '{spell.id}' requires rune '{rune_id}' which is not found",
                     artifact_id=spell.id,
+                    field="requires_runes" if isinstance(exc, ArtifactNotFoundError) else None,
                 )
 
         for rune_id in spell.suggests_runes:
