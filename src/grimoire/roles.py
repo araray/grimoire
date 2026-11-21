@@ -7,7 +7,7 @@ import json
 import re
 from dataclasses import asdict, dataclass
 
-from grimoire.models import MessageRole, Spell
+from grimoire.models import MessageRole, Permission, RuneExportMode, Spell, VariableSensitivity
 
 
 @dataclass(frozen=True)
@@ -22,6 +22,7 @@ class RoleDescriptor:
     suggested_runes: tuple[str, ...]
     output_schema_sha256: str | None
     output_contract_sha256: str | None
+    rune_export_sha256: str | None
 
 
 @dataclass(frozen=True)
@@ -59,6 +60,16 @@ def describe_role(spell: Spell, layer: str) -> RoleDescriptor:
         raise ValueError(f"Role {spell.id} needs a version with major, minor and patch numbers")
     if not spell.raw_blocks or any(block.role != MessageRole.SYSTEM for block in spell.raw_blocks):
         raise ValueError(f"Role {spell.id} requires SYSTEM instructions only")
+    if set(effects) - {permission.value for permission in Permission}:
+        raise ValueError(f"Unknown role effect on {spell.id}")
+    if any(spec.sensitivity == VariableSensitivity.SECRET for spec in spell.variables.values()):
+        raise ValueError(f"Archivable role {spell.id} cannot bind secret variables")
+    export = spell.runes_export
+    export_digest = (
+        _digest(export.model_dump(mode="json"))
+        if export and export.mode != RuneExportMode.NONE
+        else None
+    )
     schema = spell.output_contract.json_schema if spell.output_contract else None
     return RoleDescriptor(
         spell.id,
@@ -73,6 +84,7 @@ def describe_role(spell: Spell, layer: str) -> RoleDescriptor:
         _digest(spell.output_contract.model_dump(mode="json", by_alias=True))
         if spell.output_contract
         else None,
+        export_digest,
     )
 
 

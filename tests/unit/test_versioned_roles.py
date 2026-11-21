@@ -3,7 +3,7 @@ from dataclasses import replace
 import pytest
 
 from grimoire import Grimoire
-from grimoire.models import MessageBlock, MessageRole, Spell
+from grimoire.models import MessageBlock, MessageRole, Spell, VariableSpec
 from grimoire.roles import bind_instructions
 from grimoire.store.repo import GrimoireRepo
 
@@ -40,7 +40,7 @@ def test_layered_role_binds_exact_effective_instructions(tmp_path):
         book.bind_role(role.id, expected_sha256=baseline.sha256)
     assert (
         bind_instructions(
-            replace(selected.descriptor, effects=("read",)), selected.instructions
+            replace(selected.descriptor, effects=("read_fs",)), selected.instructions
         ).sha256
         != selected.sha256
     )
@@ -59,6 +59,19 @@ def test_layered_role_binds_exact_effective_instructions(tmp_path):
         ({"raw_blocks": [MessageBlock(role=MessageRole.USER, content="Question")]}, "SYSTEM"),
         ({"version": "latest"}, "version"),
         ({"id": "verifier"}, "qualified"),
+        ({"variables": {"key": VariableSpec(sensitivity="secret")}}, "secret variables"),
+        (
+            {
+                "attributes": {
+                    "grimoire_role": {
+                        "schema": "grimoire.role.v1",
+                        "output": "vote",
+                        "effects": ["unknown"],
+                    }
+                }
+            },
+            "Unknown role effect",
+        ),
         ({"attributes": {"grimoire_role": {"schema": "v2"}}}, "supported"),
         ({"raw_blocks": [MessageBlock(role=MessageRole.SYSTEM, content="é" * 8193)]}, "16,384"),
     ],
