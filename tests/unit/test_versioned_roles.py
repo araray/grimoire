@@ -58,6 +58,7 @@ def test_layered_role_binds_exact_effective_instructions(tmp_path):
     [
         ({"raw_blocks": [MessageBlock(role=MessageRole.USER, content="Question")]}, "SYSTEM"),
         ({"version": "latest"}, "version"),
+        ({"id": "verifier"}, "qualified"),
         ({"attributes": {"grimoire_role": {"schema": "v2"}}}, "supported"),
         ({"raw_blocks": [MessageBlock(role=MessageRole.SYSTEM, content="é" * 8193)]}, "16,384"),
     ],
@@ -77,4 +78,4 @@ def test_invalid_role_fails_at_binding(tmp_path, changes, error):
     )
     book.reload()
     with pytest.raises(ValueError, match=error):
-        book.bind_role(role.id)
+        book.bind_role(changes.get("id", role.id))

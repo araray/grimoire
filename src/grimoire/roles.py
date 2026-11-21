@@ -42,6 +42,8 @@ def describe_role(spell: Spell, layer: str) -> RoleDescriptor:
         raise ValueError(f"{spell.id} does not declare a supported Grimoire role")
     if set(contract) != {"schema", "output", "effects"}:
         raise ValueError(f"Unexpected or missing role contract fields on {spell.id}")
+    if not re.fullmatch(r"[\w.-]+(?:/[\w.-]+)+", spell.id):
+        raise ValueError(f"Role {spell.id} needs a qualified ID")
     output, effects = contract["output"], contract["effects"]
     if not isinstance(output, str) or not re.fullmatch(r"[\w.-]+", output):
         raise ValueError(f"Invalid output contract for {spell.id}")
