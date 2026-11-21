@@ -311,7 +311,9 @@ class TestGlobalOptions:
     def test_version(self, runner: CliRunner) -> None:
         result = runner.invoke(cli, ["--version"])
         assert result.exit_code == 0
-        assert "0.2.0" in result.output
+        from grimoire import __version__
+
+        assert result.output.strip() == f"cli, version {__version__}"
 
     def test_help(self, runner: CliRunner) -> None:
         result = runner.invoke(cli, ["--help"])
