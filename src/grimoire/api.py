@@ -91,6 +91,7 @@ from grimoire.procedural import (
     tool_matches_filters,
 )
 from grimoire.rituals.evaluator import RitualEvaluator
+from grimoire.roles import BoundRole, RoleDescriptor, bind_instructions, describe_role
 from grimoire.runes.schema import command_parameters_schema, command_to_openai_tool_schema
 from grimoire.store.repo import GrimoireRepo
 from grimoire.validate.rules import (
@@ -789,6 +790,27 @@ class Grimoire:
     ) -> list[Spell]:
         """List spells with optional tag filtering (``match`` = all|any)."""
         return self._repo.list_spells(tags=tags, match=match)
+
+    def list_roles(self, *, output: str | None = None) -> list[RoleDescriptor]:
+        """List winning role descriptors without rendering their instructions."""
+        descriptors = [
+            describe_role(spell, self.resolve_layer(spell.id) if self.layers else self.name)
+            for spell in self.list_spells() if "grimoire_role" in spell.attributes
+        ]
+        return sorted((r for r in descriptors if output is None or r.output == output), key=lambda r: r.id)
+
+    def bind_role(
+        self, role_id: str, *, variables: dict[str, Any] | None = None,
+        expected_sha256: str | None = None,
+    ) -> BoundRole:
+        """Freeze a role's effective instructions, origin and declared contract."""
+        spell = self.get_spell(role_id)
+        descriptor = describe_role(spell, self.resolve_layer(role_id) if self.layers else self.name)
+        rendered = self._conjure_spell(spell, variables, self._repo.default_vars, True)
+        bound = bind_instructions(descriptor, "\n\n".join(block.content for block in rendered.blocks))
+        if expected_sha256 is not None and bound.sha256 != expected_sha256:
+            raise ValueError(f"Role {role_id} changed since inspection")
+        return bound
 
     def list_runes(
         self, tags: list[str] | None = None, *, match: str = "all"
