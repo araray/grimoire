@@ -6,6 +6,7 @@ import pytest
 
 from grimoire.bind.wairu import (
     register_wairu_plugin_tools,
+    replace_wairu_runtime_runes,
     wairu_tool_to_rune,
     wairu_tools_to_runes,
 )
@@ -104,6 +105,25 @@ def test_wairu_tools_to_runes_converts_iterable() -> None:
         "wairu/plugins/sample/two",
     ]
     assert all("runtime" in rune.tags for rune in runes)
+
+
+def test_replace_runtime_group_restores_shadows_and_fences_stale_owners() -> None:
+    target = SimpleNamespace(_repo=SimpleNamespace(_runes={}), _engine=SimpleNamespace(_runes={}))
+    artifact = {"name": "read", "description": "Layered", "parameters": {}}
+    (original,) = register_wairu_plugin_tools(target, [artifact])
+    runtime = wairu_tool_to_rune({**artifact, "description": "Runtime"})
+    changed = wairu_tool_to_rune({**artifact, "description": "Replacement"})
+    owned = replace_wairu_runtime_runes(target, retire=(), install=[runtime])
+    with pytest.raises(ValueError, match="already registered"):
+        replace_wairu_runtime_runes(target, retire=owned, install=[changed, changed])
+    assert target._repo._runes[runtime.id] is target._engine._runes[runtime.id] is runtime
+
+    current = replace_wairu_runtime_runes(target, retire=owned, install=[changed])
+    with pytest.raises(ValueError, match="ownership changed"):
+        replace_wairu_runtime_runes(target, retire=owned, install=())
+    assert target._repo._runes[runtime.id] is target._engine._runes[runtime.id] is changed
+    replace_wairu_runtime_runes(target, retire=current, install=())
+    assert target._repo._runes[runtime.id] is target._engine._runes[runtime.id] is original
 
 
 def test_register_wairu_plugin_tools_updates_repo_and_facade_engine() -> None:
