@@ -19,6 +19,7 @@ import json
 import logging
 import re
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from typing import Any
 
 import yaml
@@ -284,6 +285,75 @@ def register_wairu_plugin_tools(
         invalidate()
 
     return runes
+
+
+@dataclass(frozen=True)
+class RuntimeRuneBinding:
+    """One runtime rune and the artifact it temporarily shadows."""
+
+    rune: RuneSpec
+    shadowed: RuneSpec | None = None
+
+
+def replace_wairu_runtime_runes(
+    target: Any,
+    *,
+    retire: Iterable[RuntimeRuneBinding],
+    install: Iterable[RuneSpec],
+    overwrite: bool = True,
+) -> tuple[RuntimeRuneBinding, ...]:
+    """Replace an owned group of in-memory runes after validating the whole change.
+
+    Retire by exact object identity. Restore shadowed layered artifacts and
+    publish the replacement in the composed repository and conjure engine.
+    The caller serializes mutations of the shared facade.
+    """
+    repo = _get_field(target, "_repo", target)
+    registry = _get_field(repo, "_runes", None)
+    if not isinstance(registry, dict):
+        raise TypeError("target must be a Grimoire facade or GrimoireRepo-like object")
+
+    engine = _get_field(target, "_engine", None)
+    engine_runes = _get_field(engine, "_runes", None)
+    proposed = dict(registry)
+    proposed_engine = dict(engine_runes) if isinstance(engine_runes, dict) else None
+
+    for binding in retire:
+        rune_id = binding.rune.id
+        if proposed.get(rune_id) is not binding.rune:
+            raise ValueError(f"Runtime rune ownership changed: {rune_id}")
+        proposed.pop(rune_id)
+        if proposed_engine is not None:
+            proposed_engine.pop(rune_id, None)
+        if binding.shadowed is not None:
+            proposed[rune_id] = binding.shadowed
+            if proposed_engine is not None:
+                proposed_engine[rune_id] = binding.shadowed
+
+    bindings: list[RuntimeRuneBinding] = []
+    installed: set[str] = set()
+    for rune in install:
+        if rune.id in installed or (not overwrite and rune.id in proposed):
+            raise ValueError(f"Rune already registered: {rune.id}")
+        installed.add(rune.id)
+        bindings.append(RuntimeRuneBinding(rune, proposed.get(rune.id)))
+        proposed[rune.id] = rune
+        if proposed_engine is not None:
+            proposed_engine[rune.id] = rune
+
+    if isinstance(repo, dict):
+        repo["_runes"] = proposed
+    else:
+        repo._runes = proposed
+    if proposed_engine is not None:
+        if isinstance(engine, dict):
+            engine["_runes"] = proposed_engine
+        else:
+            engine._runes = proposed_engine
+    invalidate = getattr(target, "invalidate_caches", None)
+    if callable(invalidate):
+        invalidate()
+    return tuple(bindings)
 
 
 def _rune_to_tool_pack(rune: RuneSpec) -> dict[str, Any]:
