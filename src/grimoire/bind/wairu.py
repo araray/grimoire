@@ -26,6 +26,7 @@ import yaml
 
 from grimoire.bind.base import Binder, BindFormat, BindResult, BindTarget, BoundFile
 from grimoire.models import CommandSpec, ParamSpec, Permission, RiskLevel, RuneSpec, Spell
+from grimoire.runes.policy import command_policy, effective_command_risk
 from grimoire.runes.schema import command_parameters_schema
 from grimoire.store.repo import GrimoireRepo
 
@@ -145,6 +146,7 @@ def wairu_tool_to_rune(
     rune_id_prefix: str = "wairu/plugins",
     version: str = "1.0.0",
     tags: list[str] | None = None,
+    effects: Any = None,
 ) -> RuneSpec:
     """
     Convert a Wairu-style tool definition into a canonical rune contract.
@@ -183,6 +185,7 @@ def wairu_tool_to_rune(
         owasp_categories=owasp_categories,
         requires_approval=requires_approval,
         execution_target=_get_field(tool, "execution_target", None),
+        effects=effects if effects is not None else _get_field(tool, "effects", None),
     )
 
     owasp_tags = [f"owasp:{tag}" for tag in owasp_categories]
@@ -356,7 +359,9 @@ def replace_wairu_runtime_runes(
     return tuple(bindings)
 
 
-def _rune_to_tool_pack(rune: RuneSpec) -> dict[str, Any]:
+def _rune_to_tool_pack(
+    rune: RuneSpec, *, include_policy: bool = True
+) -> dict[str, Any]:
     """
     Convert a rune contract to a wairu tool pack entry.
 
@@ -369,9 +374,7 @@ def _rune_to_tool_pack(rune: RuneSpec) -> dict[str, Any]:
         tool: dict[str, Any] = {
             "name": cmd.name,
             "description": cmd.summary or f"{rune.name}: {cmd.name}",
-            "risk_level": (cmd.risk_level or rune.risk_level).value
-            if (cmd.risk_level or rune.risk_level)
-            else "low",
+            "risk_level": effective_command_risk(rune, cmd, parent_as_floor=include_policy).value,
             "owasp_categories": cmd.owasp_categories or rune.owasp_categories,
             "requires_approval": cmd.requires_approval or rune.requires_approval,
             "side_effects": cmd.side_effects,
@@ -381,6 +384,13 @@ def _rune_to_tool_pack(rune: RuneSpec) -> dict[str, Any]:
         # Examples
         if cmd.examples:
             tool["examples"] = [{"call": ex.call, "expect": ex.expect} for ex in cmd.examples]
+
+        if include_policy:
+            policy = command_policy(rune, cmd)
+            tool["effects"] = policy["effects"]
+            tool["effects_confidence"] = policy["effects_confidence"]
+            tool["policy_fingerprint"] = policy["fingerprint"]
+            tool["policy_version"] = policy["version"]
 
         tools.append(tool)
 
@@ -454,6 +464,7 @@ class WairuBinder(Binder):
         spell_ids: list[str] | None = None,
         rune_ids: list[str] | None = None,
         tags: list[str] | None = None,
+        include_policy: bool = True,
     ) -> BindResult:
         """Export runes as wairu tool packs and optionally spells as augmentations."""
         fmt = fmt or self.default_format
@@ -478,7 +489,7 @@ class WairuBinder(Binder):
         tool_entries: list[dict[str, Any]] = []
         for rune in runes:
             try:
-                pack = _rune_to_tool_pack(rune)
+                pack = _rune_to_tool_pack(rune, include_policy=include_policy)
                 safe_id = rune.id.replace("/", "_")
                 content = yaml.dump(pack, default_flow_style=False, sort_keys=False)
                 result.files.append(

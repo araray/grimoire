@@ -80,6 +80,41 @@ class Permission(str, Enum):
     EXEC = "exec"
 
 
+class EffectKind(str, Enum):
+    """Declared effect kinds for a command."""
+
+    READ = "read"
+    WRITE = "write"
+    PROCESS = "process"
+    NETWORK = "network"
+    EXTERNAL_COMMIT = "external_commit"
+    UNKNOWN = "unknown"
+
+
+class EffectDomain(str, Enum):
+    """Resource domain targeted by a declared effect."""
+
+    WORKSPACE_PATH = "workspace_path"
+    ENV_ID = "env_id"
+    ENDPOINT = "endpoint"
+    EXTERNAL_OBJECT = "external_object"
+
+
+class EffectRetryPolicy(str, Enum):
+    """Retry contract for a command."""
+
+    NEVER = "never"
+    PURE = "pure"
+    REQUIRES_IDEMPOTENCY_KEY = "requires_idempotency_key"
+
+
+class EffectScheduling(str, Enum):
+    """Safety of concurrent execution for a command."""
+
+    EXCLUSIVE = "exclusive"
+    PARALLEL_READ = "parallel_read"
+
+
 class RuneExportMode(str, Enum):
     """How runes are exposed when conjuring a spell."""
 
@@ -391,6 +426,39 @@ class CommandExample(BaseModel):
     expect: str | None = None
 
 
+class EffectResource(BaseModel):
+    """A declared resource touched by a command effect."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    domain: EffectDomain
+    argument: str  # declared parameter name
+
+
+class CommandEffects(BaseModel):
+    """Versioned, typed effect declaration attached to a command."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: int = Field(strict=True)
+    kinds: list[EffectKind] = Field(min_length=1)
+    resources: list[EffectResource] = Field(default_factory=list)
+    retry: EffectRetryPolicy = EffectRetryPolicy.NEVER
+    cancellable: bool = Field(default=False, strict=True)
+    scheduling: EffectScheduling = EffectScheduling.EXCLUSIVE
+
+    @model_validator(mode="after")
+    def _validate_effects(self) -> "CommandEffects":
+        if self.version != 1:
+            raise ValueError("effects.version must be exactly 1")
+        kinds = set(self.kinds)
+        if len(kinds) != len(self.kinds):
+            raise ValueError("effects.kinds must not contain duplicates")
+        if EffectKind.UNKNOWN in kinds and len(kinds) > 1:
+            raise ValueError("effects kind 'unknown' cannot be combined with other kinds")
+        return self
+
+
 class CommandSpec(BaseModel):
     """
     A single command within a rune contract.
@@ -412,6 +480,30 @@ class CommandSpec(BaseModel):
     examples: list[CommandExample] = Field(default_factory=list)
     # W1: execution target hint for sync/export adapters
     execution_target: str | None = None  # "local" | "sandbox" | "remote"
+    # Typed, versioned effect declaration (None = legacy/untyped)
+    effects: CommandEffects | None = None
+
+    @model_validator(mode="after")
+    def _validate_effects(self) -> "CommandSpec":
+        """Enforce effect/resource contradictions against declared params."""
+        if self.effects is None:
+            return self
+        param_names = {param.name for param in self.params}
+        for resource in self.effects.resources:
+            if resource.argument not in param_names:
+                raise ValueError(
+                    f"effects resource argument '{resource.argument}' is not a declared parameter"
+                )
+        kinds = set(self.effects.kinds)
+        relaxed = (
+            self.effects.scheduling is EffectScheduling.PARALLEL_READ
+            or self.effects.retry is EffectRetryPolicy.PURE
+        )
+        if relaxed and kinds != {EffectKind.READ}:
+            raise ValueError(
+                "parallel_read scheduling or pure retry requires effects kinds to be exactly ['read']"
+            )
+        return self
 
 
 class RuneSpec(BaseModel):
@@ -447,6 +539,22 @@ class RuneSpec(BaseModel):
     # Provenance
     source_path: str | None = None
     content_hash: str | None = None
+
+    @model_validator(mode="after")
+    def _validate_effects_against_permissions(self) -> "RuneSpec":
+        """Reject parallel_read/pure effects under privileged parent permissions."""
+        perms = {getattr(p, "value", str(p)) for p in self.permissions}
+        if perms & {"write_fs", "exec", "network"}:
+            for cmd in self.commands:
+                if cmd.effects is not None and (
+                    cmd.effects.scheduling is EffectScheduling.PARALLEL_READ
+                    or cmd.effects.retry is EffectRetryPolicy.PURE
+                ):
+                    raise ValueError(
+                        f"command '{cmd.name}': parallel_read/pure effects are not allowed "
+                        "when rune permissions include write_fs, exec or network"
+                    )
+        return self
 
     @model_validator(mode="after")
     def _compute_hash(self) -> "RuneSpec":

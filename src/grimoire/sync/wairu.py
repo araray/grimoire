@@ -15,6 +15,7 @@ from typing import Any
 import yaml
 
 from grimoire.exceptions import SyncError
+from grimoire.runes.parser import parse_rune
 from grimoire.sync.base import BaseSyncer, DriftReport, SyncResult, load_exports_json, run_cli_json
 
 logger = logging.getLogger(__name__)
@@ -102,6 +103,14 @@ class WairuSyncer(BaseSyncer):
 
             try:
                 rune_doc = _tool_to_rune_yaml(tool)
+                if any(
+                    isinstance(cmd_info, dict)
+                    and cmd_info.get("effects") is not None
+                    for cmd_info in tool.get("commands", {}).values()
+                ):
+                    # Typed effects: validate the converted document before
+                    # writing, so sync never publishes an invalid typed rune.
+                    parse_rune(rune_doc)
                 target_file.write_text(yaml.dump(rune_doc, default_flow_style=False), encoding="utf-8")
                 result.imported.append(tool_id)
                 logger.info("Imported wairu tool '%s' → %s", tool_id, target_file)
@@ -180,15 +189,26 @@ def _tool_to_rune_yaml(tool: dict[str, Any]) -> dict[str, Any]:
                 "risk_level": cmd_info.get("risk_level", "low"),
                 "requires_approval": cmd_info.get("requires_approval", False),
             }
+            if "effects" in cmd_info:
+                # Preserve declared typed effects; validation happens at parse
+                # time via CommandEffects. Caller-supplied fingerprints are
+                # never stored as authority.
+                cmd["effects"] = cmd_info.get("effects")
+            if cmd_info.get("execution_target"):
+                cmd["execution_target"] = cmd_info.get("execution_target")
             params = []
             for p_name, p_info in cmd_info.get("params", {}).items():
                 if isinstance(p_info, dict):
-                    params.append({
+                    param: dict[str, Any] = {
                         "name": p_name,
                         "type": p_info.get("type", "string"),
                         "required": p_info.get("required", False),
                         "description": p_info.get("description"),
-                    })
+                    }
+                    for key in ("default", "minimum", "maximum", "enum", "pattern"):
+                        if key in p_info:
+                            param[key] = p_info[key]
+                    params.append(param)
             if params:
                 cmd["params"] = params
             commands.append(cmd)

@@ -91,6 +91,7 @@ from grimoire.procedural import (
     tool_matches_filters,
 )
 from grimoire.rituals.evaluator import RitualEvaluator
+from grimoire.runes.policy import command_policy, effective_command_risk
 from grimoire.runes.schema import command_parameters_schema, command_to_openai_tool_schema
 from grimoire.store.repo import GrimoireRepo
 from grimoire.validate.rules import (
@@ -600,6 +601,7 @@ class Grimoire:
         *,
         rune_ids: list[str] | None = None,
         tags: list[str] | None = None,
+        include_policy: bool = True,
     ) -> dict[str, Any]:
         """Return a JSON-safe MCP ``tools/list`` manifest for rune commands.
 
@@ -607,6 +609,11 @@ class Grimoire:
             rune_id: Optional single rune ID to export.
             rune_ids: Optional list of rune IDs to export.
             tags: Optional tag filter used when no explicit rune IDs are given.
+            include_policy: When True (default), export versioned effect/policy
+                metadata (``grimoire.effects``, ``grimoire.effects_confidence``,
+                ``grimoire.policy_fingerprint``, ``grimoire.policy_version``)
+                and align annotations with declared effects. When False, emit
+                the historical annotations only, for old clients.
 
         Returns:
             Manifest with MCP ``tools`` entries and Grimoire metadata under
@@ -629,7 +636,7 @@ class Grimoire:
         else:
             runes = self._repo.list_runes(tags=tags)
 
-        return _runes_to_mcp_tool_manifest(runes)
+        return _runes_to_mcp_tool_manifest(runes, include_policy=include_policy)
 
     # ── In-memory bind ──────────────────────────────────────────────────────
 
@@ -775,6 +782,20 @@ class Grimoire:
     def get_rune(self, rune_id: str) -> RuneSpec:
         """Get a rune by ID."""
         return self._repo.get_rune(rune_id)
+
+    def get_command_policy(self, rune_id: str, command_name: str) -> dict[str, Any]:
+        """Return the versioned policy record (effects + fingerprint) for a command.
+
+        Raises:
+            ArtifactNotFoundError: If the rune (or command) is not found.
+        """
+        rune = self.get_rune(rune_id)
+        command = rune.get_command(command_name)
+        if command is None:
+            raise ArtifactNotFoundError(
+                f"Command '{command_name}' not found in rune '{rune_id}'"
+            )
+        return command_policy(rune, command)
 
     def get_bundle(self, bundle_id: str) -> Bundle:
         """Get a bundle by ID."""
@@ -1024,18 +1045,27 @@ def _runes_to_openai_tools(runes: list[RuneSpec]) -> list[dict[str, Any]]:
     return tools
 
 
-def _runes_to_mcp_tool_manifest(runes: list[RuneSpec]) -> dict[str, Any]:
+def _runes_to_mcp_tool_manifest(
+    runes: list[RuneSpec], *, include_policy: bool = True
+) -> dict[str, Any]:
     """Convert rune commands to an MCP ``tools/list`` compatible manifest."""
     tools: list[dict[str, Any]] = []
     for rune in runes:
         for command in rune.commands:
             tool_name = f"{rune.id.replace('/', '__')}__{command.name}"
-            risk_level = command.risk_level or rune.risk_level
             requires_approval = command.requires_approval or rune.requires_approval
             permissions = [str(getattr(permission, "value", permission)) for permission in rune.permissions]
             execution_target = command.execution_target
             side_effects = [str(effect) for effect in command.side_effects]
             owasp_categories = command.owasp_categories or rune.owasp_categories
+
+            policy = command_policy(rune, command) if include_policy else None
+            # Keep metadata effective risk aligned with the fingerprint when a
+            # policy record is exported; without one, retain the historical
+            # command-override behavior.
+            risk_level = effective_command_risk(
+                rune, command, parent_as_floor=include_policy
+            )
 
             tool: dict[str, Any] = {
                 "name": tool_name,
@@ -1058,9 +1088,33 @@ def _runes_to_mcp_tool_manifest(runes: list[RuneSpec]) -> dict[str, Any]:
                 tool["_meta"]["grimoire.execution_target"] = str(execution_target)
             if rune.content_hash:
                 tool["_meta"]["grimoire.content_hash"] = rune.content_hash
+            if policy is not None:
+                tool["_meta"]["grimoire.effects"] = policy["effects"]
+                tool["_meta"]["grimoire.effects_confidence"] = policy["effects_confidence"]
+                tool["_meta"]["grimoire.policy_fingerprint"] = policy["fingerprint"]
+                tool["_meta"]["grimoire.policy_version"] = policy["version"]
 
-            destructive_permissions = {"write_fs", "exec"}
-            if side_effects or destructive_permissions.intersection(permissions):
+            if include_policy and command.effects is not None:
+                # Typed effects: never promote a tool to read-only unless the
+                # declaration is exactly a declared read with no privileged
+                # parent permissions. Freeform or typed declarations alone
+                # never grant privileges.
+                declared_read_only = (
+                    set(policy["effects"]["kinds"]) == {"read"}
+                    and not ({"write_fs", "exec", "network"} & set(permissions))
+                )
+                if declared_read_only:
+                    tool["annotations"] = {
+                        "readOnlyHint": True,
+                        "destructiveHint": False,
+                    }
+                else:
+                    tool["annotations"] = {
+                        "readOnlyHint": False,
+                        "destructiveHint": True,
+                    }
+            elif side_effects or ({"write_fs", "exec"} & set(permissions)):
+                # Legacy annotation semantics for old clients / legacy runes.
                 tool["annotations"] = {
                     "readOnlyHint": False,
                     "destructiveHint": True,

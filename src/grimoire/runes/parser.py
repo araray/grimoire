@@ -106,6 +106,7 @@ def _parse_commands(raw_commands: list[dict] | None) -> list[CommandSpec]:
                     requires_approval=cmd_data.get("requires_approval", False),
                     examples=examples,
                     execution_target=cmd_data.get("execution_target"),
+                    effects=cmd_data.get("effects"),
                 )
             )
         except Exception as e:
