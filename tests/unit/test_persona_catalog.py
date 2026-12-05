@@ -81,10 +81,10 @@ def test_archived_role_tracks_nested_sources_and_rejects_dynamic_templates(tmp_p
     catalog = book.persona_catalog()
     saved = catalog.publish_persona(draft(), operation_id="publish")
     bound = catalog.bind_persona(saved.persona_id, "council_vote")
-    assert bound.origin == "owner" and bound.role.descriptor.layer == "base"
+    assert bound.origin == "owner" and bound.role.descriptor.layer == "layer:base"
     assert bound.role.instructions == "System review. Review exact evidence."
     assert [(name, layer) for name, layer, _ in bound.dependencies] == [
-        ("checks/detail", "base"), ("checks/review", "base"),
+        ("checks/detail", "layer:base"), ("checks/review", "layer:base"),
     ]
     replacement = overlay / "spells" / "promptlets" / "checks"
     replacement.mkdir(parents=True)
@@ -122,6 +122,9 @@ def test_persona_cli_previews_publishes_and_retires_a_revision(tmp_path):
     needed.write_text(json.dumps(inspected))
     first = run("publish", str(needed), "--operation", "first")
     assert run("list") == [first]
+    layered = Grimoire.layered([("user", tmp_path, True)]).persona_catalog("user")
+    bound = layered.bind_persona(first["persona_id"], "council_vote", expected_sha256=first["sha256"])
+    assert bound.role.instructions == "Look for contrary evidence."
     retired = run("retire", first["persona_id"], "--expect", first["sha256"], "--operation", "retire")
     assert retired["retired"] and retired["revision"] == 2
     assert run("show", first["persona_id"], "--revision", "1") == first

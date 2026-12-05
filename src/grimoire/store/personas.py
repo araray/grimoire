@@ -124,7 +124,9 @@ class PersonaCatalog:
             layer = resolve(artifact_id, kind) if resolve else repo.manifest.name
             if layer not in self.role_layers:
                 raise ValueError(f"{artifact_id} resolves outside the admitted role layers.")
-            return layer
+            # The owning repository may be opened standalone by the CLI and
+            # under a host-selected layer name when the same persona runs.
+            return "catalog" if layer == self.origin else f"layer:{layer}"
 
         def resolve_promptlet(reference: str):
             target = reference.removeprefix("spells/promptlets/")
