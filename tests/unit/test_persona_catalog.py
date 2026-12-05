@@ -31,6 +31,21 @@ def draft(name="Evidence auditor"):
     })
 
 
+def test_named_persona_catalog_respects_overlay_write_policy(tmp_path):
+    write_role(tmp_path)
+    book = Grimoire.layered([("restricted", tmp_path, True)])
+    book._layered.layers[0].writable = False
+
+    for _ in range(2):
+        catalog = book.persona_catalog("restricted")
+        inspected = catalog.preview_persona(draft())
+        with pytest.raises(PersonaError) as denied:
+            catalog.publish_persona(inspected, operation_id="publish")
+        assert denied.value.code == "read_only"
+        assert not catalog.path.exists()
+        book.reload()
+
+
 def test_catalog_pins_roles_and_commits_one_conflicting_edit(tmp_path):
     write_role(tmp_path)
     catalog = Grimoire(tmp_path).persona_catalog()

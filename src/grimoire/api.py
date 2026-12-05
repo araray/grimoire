@@ -859,7 +859,7 @@ class Grimoire:
             selected = writable[-1] if writable else None
         if selected is None:
             raise PersonaError("not_found", "Choose an available Grimoire layer for personas.")
-        return PersonaCatalog(selected.repo.root, book=self, origin=selected.name, writable=selected.repo.writable,
+        return PersonaCatalog(selected.repo.root, book=self, origin=selected.name, writable=selected.can_write,
                               role_layers=allowed)
 
     def list_runes(
