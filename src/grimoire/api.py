@@ -61,9 +61,9 @@ from __future__ import annotations
 
 import inspect
 import logging
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from grimoire.bind.base import BindFormat, BindResult, BindTarget
 from grimoire.bundles.assembler import BundleAssembler
@@ -101,6 +101,9 @@ from grimoire.validate.rules import (
     validate_repo,
     validate_spell_style,
 )
+
+if TYPE_CHECKING:
+    from grimoire.store.personas import PersonaCatalog
 
 logger = logging.getLogger(__name__)
 
@@ -832,6 +835,32 @@ class Grimoire:
         if expected_sha256 is not None and bound.sha256 != expected_sha256:
             raise ValueError(f"Role {role_id} changed since inspection")
         return bound
+
+    def persona_catalog(
+        self, layer: str | None = None, *, role_layers: Collection[str] | None = None,
+    ) -> PersonaCatalog:
+        """Open a named layer's persona catalog, defaulting to the writable layer."""
+        from grimoire.personas import PersonaError
+        from grimoire.store.personas import PersonaCatalog
+
+        available = frozenset(self.layers or (self.name,))
+        allowed = available if role_layers is None else frozenset(role_layers)
+        if not allowed or not allowed <= available:
+            raise PersonaError("invalid_dependency", "Choose allowed role layers from the loaded Grimoire.")
+        if self._layered is None:
+            if layer is not None and layer != self.name:
+                raise PersonaError("not_found", f"Unknown persona layer {layer!r}.")
+            return PersonaCatalog(self._repo.root, book=self, origin=self.name, writable=self._repo.writable,
+                                  role_layers=allowed)
+        if layer is not None:
+            selected = next((entry for entry in self._layered.layers if entry.name == layer), None)
+        else:
+            writable = self._layered.writable_layers
+            selected = writable[-1] if writable else None
+        if selected is None:
+            raise PersonaError("not_found", "Choose an available Grimoire layer for personas.")
+        return PersonaCatalog(selected.repo.root, book=self, origin=selected.name, writable=selected.repo.writable,
+                              role_layers=allowed)
 
     def list_runes(
         self, tags: list[str] | None = None, *, match: str = "all"

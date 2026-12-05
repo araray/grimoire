@@ -9,6 +9,8 @@ from dataclasses import asdict, dataclass
 
 from grimoire.models import MessageRole, Permission, RuneExportMode, Spell, VariableSensitivity
 
+MAX_ROLE_INSTRUCTION_BYTES = 16_384
+
 
 @dataclass(frozen=True)
 class RoleDescriptor:
@@ -89,7 +91,7 @@ def describe_role(spell: Spell, layer: str) -> RoleDescriptor:
 
 
 def bind_instructions(descriptor: RoleDescriptor, instructions: str) -> BoundRole:
-    if not instructions.strip() or len(instructions.encode()) > 16_384:
+    if not instructions.strip() or len(instructions.encode()) > MAX_ROLE_INSTRUCTION_BYTES:
         raise ValueError(f"Role {descriptor.id} needs between one and 16,384 bytes of instructions")
     digest = _digest(
         {"schema": "grimoire.role.v1", **asdict(descriptor), "instructions": instructions}

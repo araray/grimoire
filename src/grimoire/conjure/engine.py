@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import Any
 
@@ -55,6 +56,7 @@ _ESCAPE_CLOSE = re.compile(r"\}\}\}\}")
 
 # Include directive: {{ include("path/to/promptlet") }}
 _INCLUDE_RE = re.compile(r"\{\{\s*include\(\s*[\"']([^\"']+)[\"']\s*\)\s*\}\}")
+_STATIC_TOKEN_RE = re.compile(r"\{\{\{\{|\}\}\}\}|\{\{")
 
 # Variable with default: {{ var|default("value") }} or {{ var|default(value) }}
 _VAR_DEFAULT_RE = re.compile(
@@ -162,6 +164,57 @@ class ConjureEngine:
         return static
 
     # ── Public API ──────────────────────────────────────────────────────────
+
+    @staticmethod
+    def archive_text(
+        spell: Spell, resolve_promptlet: Callable[[str], Promptlet], *, max_bytes: int,
+    ) -> str:
+        """Expand literal system text and allowlisted includes for archival.
+
+        Unlike ordinary conjure, archival does not read defaults, resolve
+        dynamic values, invoke rune discovery, or evaluate expanded text
+        again. The caller resolves promptlets in the admitted catalog.
+        """
+        fragments: list[str] = []
+        resolved: dict[str, str] = {}
+        remaining = max_bytes
+
+        def append(text: str) -> None:
+            nonlocal remaining
+            remaining -= len(text.encode("utf-8"))
+            if remaining < 0:
+                raise ValueError(f"Archived role instructions exceed {max_bytes:,} bytes.")
+            if text:
+                fragments.append(text)
+
+        def expand(template: str, stack: tuple[str, ...]) -> None:
+            cursor = 0
+            while match := _STATIC_TOKEN_RE.search(template, cursor):
+                append(template[cursor:match.start()])
+                cursor = match.end()
+                if len(match[0]) == 4:
+                    append(match[0][:2])
+                    continue
+                include = _INCLUDE_RE.match(template, match.start())
+                if include is None:
+                    raise ValueError("An archived persona role uses literal text and explicit includes.")
+                target = resolve_promptlet(include[1])
+                if target.id in stack or len(stack) >= _MAX_INCLUDE_DEPTH:
+                    raise CircularIncludeError(f"Archived role has a cyclic or too-deep include: {target.id}")
+                if target.id in resolved:
+                    append(resolved[target.id])
+                else:
+                    start = len(fragments)
+                    expand(target.content, (*stack, target.id))
+                    resolved[target.id] = "".join(fragments[start:])
+                cursor = include.end()
+            append(template[cursor:])
+
+        for index, block in enumerate(spell.raw_blocks):
+            if index:
+                append("\n\n")
+            expand(block.content, ())
+        return "".join(fragments)
 
     def conjure(
         self,
