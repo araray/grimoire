@@ -191,6 +191,29 @@ class TestGuards:
 
 
 class TestReload:
+    @pytest.mark.parametrize(("repo_writable", "layer_writable"), [(False, True), (True, False)])
+    def test_reload_preserves_both_write_policies(
+        self, layered: LayeredGrimoire, repo_writable: bool, layer_writable: bool
+    ) -> None:
+        spell_id = "convergence/personas/skeptic"
+        repo = GrimoireRepo.load(layered.layers[0].repo.root, writable=repo_writable)
+        overlay = LayeredGrimoire([GrimoireLayer("restricted", repo, layer_writable)])
+
+        for _ in range(2):
+            assert overlay.layers[0].writable is layer_writable
+            assert overlay.layers[0].repo.writable is repo_writable
+            assert overlay.writable_layers == []
+            assert "restricted(ro:" in repr(overlay)
+            with pytest.raises(RepoError, match="read-only"):
+                overlay.write_spell(_spell(spell_id), layer="restricted", overwrite=True)
+            with pytest.raises(RepoError, match="No writable layer"):
+                overlay.write_spell(_spell("new"))
+            with pytest.raises(RepoError, match="read-only"):
+                overlay.delete_spell(spell_id, layer="restricted")
+            assert overlay.delete_spell(spell_id, missing_ok=True) is False
+            assert overlay.get_spell(spell_id).name == "Skeptic"
+            overlay.reload()
+
     def test_reload_picks_up_external_change(self, layered: LayeredGrimoire) -> None:
         user_layer = next(layer for layer in layered.layers if layer.name == "user")
         # Write a spell directly to the user layer repo on disk (bypassing the stack).

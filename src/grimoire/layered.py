@@ -74,13 +74,18 @@ class GrimoireLayer:
         name: Stable identifier for the layer (e.g. ``"shipped"``, ``"admin"``,
             ``"user"``). Used to target writes and to report spell origin.
         repo: The loaded :class:`GrimoireRepo` backing this layer.
-        writable: Whether writes may target this layer. Must agree with
-            ``repo.writable``.
+        writable: Whether the overlay permits writes to this layer. The
+            backing repository must also permit writes.
     """
 
     name: str
     repo: GrimoireRepo
     writable: bool = False
+
+    @property
+    def can_write(self) -> bool:
+        """Whether both the overlay and the backing repository permit writes."""
+        return self.writable and self.repo.writable
 
 
 class CompositeRepoView(GrimoireRepo):
@@ -274,12 +279,12 @@ class LayeredGrimoire:
     @property
     def writable_layers(self) -> list[GrimoireLayer]:
         """Writable layers in ascending precedence order."""
-        return [layer for layer in self._layers if layer.writable]
+        return [layer for layer in self._layers if layer.can_write]
 
     def _highest_writable(self) -> GrimoireLayer:
         """Return the highest-precedence writable layer, or raise."""
         for layer in reversed(self._layers):
-            if layer.writable:
+            if layer.can_write:
                 return layer
         raise RepoError("No writable layer available for write/delete operations")
 
@@ -504,7 +509,7 @@ class LayeredGrimoire:
             ValueError: If a named layer is unknown.
         """
         target = self._layer(layer) if layer is not None else self._highest_writable()
-        if not target.writable:
+        if not target.can_write:
             raise RepoError(f"Layer {target.name!r} is read-only; cannot write spell")
         return target.repo.write_spell(spell, overwrite=overwrite)
 
@@ -535,13 +540,13 @@ class LayeredGrimoire:
         """
         if layer is not None:
             target = self._layer(layer)
-            if not target.writable:
+            if not target.can_write:
                 raise RepoError(f"Layer {target.name!r} is read-only; cannot delete spell")
             return target.repo.delete_spell(spell_id, missing_ok=missing_ok)
 
         # No layer specified: delete from the highest writable layer holding it.
         for cand in reversed(self._layers):
-            if cand.writable and spell_id in cand.repo._spells:
+            if cand.can_write and spell_id in cand.repo._spells:
                 return cand.repo.delete_spell(spell_id)
         if missing_ok:
             return False
@@ -556,7 +561,7 @@ class LayeredGrimoire:
         rebuilt: list[GrimoireLayer] = []
         for layer in self._layers:
             repo = GrimoireRepo.load(
-                layer.repo.root, writable=layer.writable, strict=layer.repo.strict
+                layer.repo.root, writable=layer.repo.writable, strict=layer.repo.strict
             )
             rebuilt.append(GrimoireLayer(name=layer.name, repo=repo, writable=layer.writable))
         self._layers = rebuilt
@@ -565,7 +570,7 @@ class LayeredGrimoire:
 
     def __repr__(self) -> str:
         descr = ", ".join(
-            f"{layer.name}({'rw' if layer.writable else 'ro'}:{len(layer.repo._spells)})"
+            f"{layer.name}({'rw' if layer.can_write else 'ro'}:{len(layer.repo._spells)})"
             for layer in self._layers
         )
         return f"LayeredGrimoire([{descr}])"
