@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.3] — Published personas
+
+### Added
+- **Personas with immutable revisions.** `grimoire.personas` defines
+  `PersonaDraft`, `PersonaRevision`, `PersonaMode`, `BoundPersona` and
+  `PersonaError`. A published revision is never edited: publishing again
+  creates the next revision, and each revision has a SHA-256 digest of its
+  content.
+- **A persona catalog per layer.** `Grimoire.persona_catalog()` opens the
+  catalog of a named layer, or of the writable layer when no name is given.
+- **`grimoire persona` commands:** `list` (with `--include-retired`), `show`
+  (with `--revision N` for a historical revision), `preview`, `publish` and
+  `retire`.
+- **Role inputs are pinned** when a persona is published, so a later change to
+  a role does not change what a published persona resolves to.
+
+### Fixed
+- **Overlay write policy is honored.** A layer accepts writes only when both
+  the overlay and its backing repository permit them (`Layer.can_write`).
+  Before, a layer marked read-only in an overlay could still be written
+  through a writable repository, including after a reload and in named
+  persona catalogs.
+- **Persona pins stay stable** when a repository is opened as an overlay.
+
 ## [0.4.2] — Published as `namandu-grimoire`
 
 ### Changed
