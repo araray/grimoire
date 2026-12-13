@@ -477,7 +477,7 @@ manifest["tools"]      # MCP tools/list entries: name, description, inputSchema,
                        # OWASP categories, execution target, content hash) for routing
 ```
 
-The bundled server (`pip install "grimoire[mcp]"`) wraps the same manifest in a
+The bundled server (`pip install "namandu-grimoire[mcp]"`) wraps the same manifest in a
 FastAPI JSON-RPC endpoint with bearer-token auth:
 
 ```bash

@@ -53,12 +53,17 @@ just `pydantic`, `pyyaml`, `click` and `rich`.
 Requires Python 3.11+.
 
 ```bash
-pip install "grimoire @ git+https://github.com/araray/grimoire.git@v0.4.0"
+pip install namandu-grimoire
 
 # optional extras
-pip install "grimoire[mcp] @ git+https://github.com/araray/grimoire.git@v0.4.0"         # MCP server (FastAPI + uvicorn)
-pip install "grimoire[federation] @ git+https://github.com/araray/grimoire.git@v0.4.0"  # llmcore event-envelope adapters
+pip install "namandu-grimoire[mcp]"         # MCP server (FastAPI + uvicorn)
+pip install "namandu-grimoire[federation]"  # llmcore event-envelope adapters
 ```
+
+The package is published as `namandu-grimoire`. The PyPI project named
+`grimoire` is a different, unrelated package, so `pip install grimoire` does
+not install this library. Only the name you install differs: in code it is
+`import grimoire`, and the command is `grimoire`.
 
 From a checkout: `pip install -e ".[dev]"`.
 

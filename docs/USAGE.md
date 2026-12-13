@@ -36,7 +36,7 @@ This guide covers every feature: artifact formats, CLI commands, the library API
 ### Install
 
 ```bash
-pip install "grimoire @ git+https://github.com/araray/grimoire.git@v0.4.0"
+pip install namandu-grimoire      # the import name and the command are "grimoire"
 # extras: [mcp] for the MCP server, [federation] for llmcore event adapters
 # from a checkout: pip install -e ".[dev]"
 ```

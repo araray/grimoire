@@ -19,7 +19,7 @@ if TYPE_CHECKING:  # pragma: no cover - annotations only
 # LAZILY at first use (0.4.0). Grimoire's core has NO llmcore dependency —
 # llmcore depends on grimoire, and the old eager import here was the one edge
 # of a potential import cycle. The envelope is an opt-in extra:
-# `pip install grimoire[federation]`.
+# `pip install "namandu-grimoire[federation]"`.
 _TYPES_CACHE: tuple[Any, Any] | None = None
 
 
@@ -38,7 +38,7 @@ def _federation_types() -> tuple[Any, Any]:
     except ImportError as e:  # pragma: no cover - environment-dependent
         raise ImportError(
             "grimoire.federation requires llmcore — install the "
-            "'grimoire[federation]' extra (grimoire's core has no llmcore "
+            "'namandu-grimoire[federation]' extra (grimoire's core has no llmcore "
             "dependency; llmcore depends on grimoire)"
         ) from e
     _TYPES_CACHE = (_EcosystemEvent, _SourceSystem)

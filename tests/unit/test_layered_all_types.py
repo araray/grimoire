@@ -368,7 +368,10 @@ class TestLazyFederation:
         assert "lazy OK" in proc.stdout
 
     def test_reexport_still_works(self):
-        # llmcore IS installed in this venv; the lazy re-export must serve it.
+        # With llmcore installed, the lazy re-export must serve its types.
+        # llmcore is the optional "federation" extra, so an environment built
+        # from the "test" extra alone (CI) does not have it.
+        pytest.importorskip("llmcore.observability.federation")
         from grimoire.federation import EcosystemEvent, SourceSystem
 
         assert EcosystemEvent is not None

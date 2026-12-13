@@ -96,7 +96,8 @@ from grimoire.store.repo import GrimoireRepo
 from grimoire.sync import DriftReport, LLMCoreSyncer, SemantiscanSyncer, SyncResult, WairuSyncer
 
 try:
-    __version__ = version("grimoire")
+    # The distribution is named "namandu-grimoire"; the import name is "grimoire".
+    __version__ = version("namandu-grimoire")
 except PackageNotFoundError:
     from grimoire.get_version import _get_version_from_pyproject
 
