@@ -19,7 +19,13 @@ from grimoire.personas import (
     PersonaPurpose,
     PersonaRevision,
 )
-from grimoire.roles import BoundRole, MAX_ROLE_INSTRUCTION_BYTES, _digest, bind_instructions, describe_role
+from grimoire.roles import (
+    MAX_ROLE_INSTRUCTION_BYTES,
+    BoundRole,
+    _digest,
+    bind_instructions,
+    describe_role,
+)
 
 if TYPE_CHECKING:
     from grimoire.api import Grimoire
