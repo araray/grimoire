@@ -51,6 +51,8 @@ federation = [
 ]
 test = [
     "pytest>=7.0.0",
+    # tests/unit/test_procedural.py marks its tests with pytest.mark.asyncio.
+    "pytest-asyncio>=0.23.0",
     "pytest-cov>=4.0.0",
     "ruff>=0.1.0",
     "fastapi>=0.110.0",

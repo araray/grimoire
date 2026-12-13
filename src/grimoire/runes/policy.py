@@ -108,7 +108,7 @@ def _normalized_parameter_schema(command: CommandSpec) -> dict[str, Any]:
     normalized = copy.deepcopy(schema)
     properties = normalized.get("properties")
     if isinstance(properties, dict):
-        for name, prop in list(properties.items()):
+        for prop in list(properties.values()):
             if not isinstance(prop, dict):
                 continue
             prop.pop("description", None)
