@@ -5,6 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.2] — Published as `namandu-grimoire`
+
+### Changed
+- **The distribution is named `namandu-grimoire`.** The PyPI project named
+  `grimoire` belongs to an unrelated package, so this library could not be
+  installed from PyPI by name, and a requirement written as `grimoire>=...`
+  could be satisfied by that other package.
+  - Install with `pip install namandu-grimoire`.
+  - In another project's requirements, write `namandu-grimoire>=0.4.2` where
+    it said `grimoire>=...`.
+  - In an environment that has the old distribution: `pip uninstall grimoire`,
+    then install `namandu-grimoire`. Both provide the same `grimoire` package
+    directory.
+  - `import grimoire`, the `grimoire` command and the API are unchanged.
+    `importlib.metadata.version("grimoire")` no longer finds the package; read
+    `grimoire.__version__` or ask for `"namandu-grimoire"`.
+- The `federation` extra requires `namandu-llmcore>=0.54.0`, llmcore's name on
+  PyPI.
+
+### Included
+- This is the first tagged release since 0.4.0. Version 0.4.1 was never
+  tagged; its changes are in this release: versioned Wairu role bindings with
+  immutable instructions and versioned output contracts, qualified role IDs,
+  versioned rune command effects and policy fingerprints, atomic replacement
+  of owned runtime rune groups, and identification of unresolved required
+  runes for host-side admission.
+
 ## [0.4.0] — Layered Control Plane
 
 This release makes grimoire composable enough to serve as THE single prompt/

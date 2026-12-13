@@ -66,7 +66,7 @@ logger = logging.getLogger(__name__)
     default="warn",
     help="Logging verbosity.",
 )
-@click.version_option(package_name="grimoire")
+@click.version_option(package_name="namandu-grimoire")
 @click.pass_context
 def cli(ctx, repo_path, profiles, vars_files, set_vars, output_format, output_path, log_level):
     """

@@ -77,7 +77,7 @@ async def _json_payload(request: Any) -> Any:
 
 def _package_version() -> str:
     try:
-        return version("grimoire")
+        return version("namandu-grimoire")
     except PackageNotFoundError:
         return "unknown"
 

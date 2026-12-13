@@ -341,3 +341,22 @@ class TestGlobalOptions:
         )
         assert result.exit_code == 0
         assert "SetTest" in result.output
+
+
+def test_distribution_name_is_the_published_one() -> None:
+    """The project is published as ``namandu-grimoire``.
+
+    ``grimoire`` on PyPI is an unrelated package. If the distribution were
+    named ``grimoire`` again, a requirement on it could be satisfied from
+    there, and every lookup of the installed version would miss.
+    """
+    import tomllib
+    from importlib.metadata import version
+    from pathlib import Path
+
+    import grimoire
+
+    project = tomllib.loads((Path(__file__).parents[2] / "pyproject.toml").read_text())["project"]
+    assert project["name"] == "namandu-grimoire"
+    assert project["scripts"]["grimoire"] == "grimoire.cli:cli"
+    assert version("namandu-grimoire") == grimoire.__version__ == project["version"]
