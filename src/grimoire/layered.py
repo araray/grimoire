@@ -38,7 +38,7 @@ from pathlib import Path
 
 import yaml
 
-from grimoire.exceptions import ArtifactNotFoundError, RepoError
+from grimoire.exceptions import ArtifactNotFoundError, RepoError, RepoLoadError
 from grimoire.models import (
     Bundle,
     GrimoireManifest,
@@ -259,15 +259,36 @@ class LayeredGrimoire:
         for name, path, writable in roots:
             p = Path(path)
             if writable and scaffold_writable:
-                cls.ensure_layer_root(p, name=name)
+                try:
+                    cls.ensure_layer_root(p, name=name)
+                except OSError:
+                    if strict:
+                        raise RepoLoadError(f"Grimoire layer {name!r} root could not be prepared.",
+                                            reason="layer_root_unavailable", layer=name) from None
+                    raise
             if not p.is_dir():
+                if strict:
+                    raise RepoLoadError(f"Grimoire layer {name!r} root is unavailable.",
+                                        reason="layer_root_unavailable", layer=name)
                 raise RepoError(f"Grimoire layer '{name}' root does not exist: {p}")
-            try:
-                repo = GrimoireRepo.load(p, writable=writable, strict=strict)
-            except RepoError as e:
-                raise RepoError(f"Grimoire layer '{name}' failed to load: {e}") from e
+            repo = cls._load_layer(name, p, writable=writable, strict=strict)
             layers.append(GrimoireLayer(name=name, repo=repo, writable=writable))
         return cls(layers)
+
+    @staticmethod
+    def _load_layer(name: str, path: Path, *, writable: bool, strict: bool) -> GrimoireRepo:
+        try:
+            return GrimoireRepo.load(path, writable=writable, strict=strict)
+        except (RepoError, OSError) as error:
+            if strict:
+                detail = f"Grimoire layer {name!r} failed to load."
+                if isinstance(error, RepoLoadError):
+                    raise RepoLoadError(f"{detail} {error}", reason=error.reason, layer=name,
+                                        artifact_kind=error.artifact_kind, artifact_path=error.artifact_path) from None
+                raise RepoLoadError(detail, reason="layer_load_failed", layer=name) from None
+            if isinstance(error, RepoError):
+                raise RepoError(f"Grimoire layer '{name}' failed to load: {error}") from error
+            raise
 
     # ── Introspection ─────────────────────────────────────────────────────────
 
@@ -560,8 +581,8 @@ class LayeredGrimoire:
         """Reload every layer's repo from disk, preserving order/writability/strictness."""
         rebuilt: list[GrimoireLayer] = []
         for layer in self._layers:
-            repo = GrimoireRepo.load(
-                layer.repo.root, writable=layer.repo.writable, strict=layer.repo.strict
+            repo = self._load_layer(
+                layer.name, layer.repo.root, writable=layer.repo.writable, strict=layer.repo.strict,
             )
             rebuilt.append(GrimoireLayer(name=layer.name, repo=repo, writable=layer.writable))
         self._layers = rebuilt

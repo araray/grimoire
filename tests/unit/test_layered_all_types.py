@@ -19,12 +19,13 @@ from __future__ import annotations
 import subprocess
 import sys
 import textwrap
+import traceback
 from pathlib import Path
 
 import pytest
 
 from grimoire import Grimoire
-from grimoire.exceptions import ArtifactNotFoundError, RepoError
+from grimoire.exceptions import ArtifactNotFoundError, RepoError, RepoLoadError
 from grimoire.layered import CompositeRepoView, LayeredGrimoire
 from grimoire.store.repo import GrimoireRepo
 
@@ -343,6 +344,35 @@ class TestDeterministicStrictLoad:
                 scaffold_writable=False,
                 strict=True,
             )
+
+    @pytest.mark.parametrize(("artifact_path", "kind"), [
+        ("spells/broken.spell.md", "spell"), ("grimoire.yaml", "manifest"), ("vars/defaults.yaml", "default vars"),
+    ])
+    def test_strict_load_reports_source_without_echoing_content(self, tmp_path, caplog, artifact_path, kind):
+        private = "fixture-private-grimoire-source"
+        _write_min_repo(tmp_path, {})
+        target = tmp_path / artifact_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        invalid_yaml = f"name: [{private}\n"
+        target.write_text(f"---\n{invalid_yaml}---\n\n# USER\nhello\n" if kind == "spell" else invalid_yaml)
+        with pytest.raises(RepoLoadError) as caught:
+            LayeredGrimoire.from_roots([("user", tmp_path, False)], strict=True)
+        failure = caught.value
+        assert (failure.layer, failure.artifact_path, failure.artifact_kind) == ("user", artifact_path, kind)
+        assert failure.reason == "artifact_parse_failed"
+        assert private not in "".join(traceback.format_exception(failure)) and private not in caplog.text
+
+    def test_strict_reload_refuses_wrong_default_var_shape_and_keeps_previous_layer(self, tmp_path):
+        _write_min_repo(tmp_path, {"example.spell.md": _spell("example", "Original")})
+        root = LayeredGrimoire.from_roots([("user", tmp_path, False)], strict=True)
+        vars_file = tmp_path / "vars" / "defaults.yaml"
+        vars_file.parent.mkdir()
+        vars_file.write_text("- not a mapping\n")
+        (tmp_path / "spells" / "example.spell.md").write_text(_spell("example", "Unadmitted"))
+        with pytest.raises(RepoLoadError) as caught:
+            root.reload()
+        assert caught.value.layer == "user" and caught.value.artifact_path == "vars/defaults.yaml"
+        assert root.composite_view().get_spell("example").name == "Original"
 
 
 # ---------------------------------------------------------------------------

@@ -18,8 +18,25 @@ class RepoError(GrimoireError):
     """Error related to grimoire repository operations."""
 
 
-class ManifestError(RepoError):
+class RepoLoadError(RepoError):
+    """A strict load failure described without the artifact's contents."""
+
+    def __init__(
+        self, message: str, *, reason: str, artifact_kind: str | None = None,
+        artifact_path: str | None = None, layer: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.reason = reason
+        self.artifact_kind = artifact_kind
+        self.artifact_path = artifact_path
+        self.layer = layer
+
+
+class ManifestError(RepoLoadError):
     """Error parsing or validating grimoire.yaml manifest."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, reason="artifact_parse_failed", artifact_kind="manifest", artifact_path="grimoire.yaml")
 
 
 class ArtifactNotFoundError(RepoError):

@@ -28,6 +28,7 @@ from grimoire.exceptions import (
     ArtifactNotFoundError,
     ManifestError,
     RepoError,
+    RepoLoadError,
 )
 from grimoire.models import (
     Bundle,
@@ -139,7 +140,12 @@ class GrimoireRepo:
         if not root.is_dir():
             raise RepoError(f"Not a directory: {root}")
 
-        manifest = cls._load_manifest(root)
+        try:
+            manifest = cls._load_manifest(root)
+        except ManifestError:
+            if strict:
+                raise ManifestError("Failed to parse manifest 'grimoire.yaml'.") from None
+            raise
         repo = cls(root, manifest, writable=writable, strict=strict)
 
         repo._discover_promptlets()
@@ -197,12 +203,13 @@ class GrimoireRepo:
     def _on_parse_error(self, kind: str, file: Path, exc: Exception) -> None:
         """Handle an artifact parse failure per the strictness policy.
 
-        Default: log and skip (historical behavior). Strict: raise
-        :class:`RepoError` naming the file and cause — the fail-loud mode
-        control-plane layers rely on.
+        Default: log and skip. Strict: :class:`RepoLoadError` carries
+        the file and kind without the source.
         """
         if self.strict:
-            raise RepoError(f"Failed to parse {kind} {file}: {exc}") from exc
+            path = self._artifact_path(file)
+            raise RepoLoadError(f"Failed to parse {kind} {path!r}.", reason="artifact_parse_failed",
+                                artifact_kind=kind, artifact_path=path) from None
         logger.error(f"Failed to parse {kind} {file}: {exc}")
 
     def _on_duplicate(self, kind: str, artifact_id: str, file: Path) -> None:
@@ -213,8 +220,14 @@ class GrimoireRepo:
         lexicographic file order). Strict: raise :class:`RepoError`.
         """
         if self.strict:
-            raise RepoError(f"Duplicate {kind} id '{artifact_id}' (second file: {file})")
+            path = self._artifact_path(file)
+            raise RepoLoadError(f"Duplicate {kind} id in {path!r}.", reason="artifact_duplicate_id",
+                                artifact_kind=kind, artifact_path=path)
         logger.warning(f"Duplicate {kind} id '{artifact_id}', overwriting")
+
+    def _artifact_path(self, file: Path) -> str:
+        """Identify the file relative to its repository when possible."""
+        return (file.relative_to(self.root) if file.is_relative_to(self.root) else file).as_posix()
 
     def _discover_spells(self) -> None:
         """Find and parse all *.spell.md files (deterministic sorted order)."""
@@ -320,6 +333,8 @@ class GrimoireRepo:
                 data = yaml.safe_load(vars_path.read_text(encoding="utf-8"))
                 if isinstance(data, dict):
                     self._default_vars = data
+                elif self.strict and data is not None:
+                    raise ValueError("Default variables must be a mapping")
             except Exception as e:
                 self._on_parse_error("default vars", vars_path, e)
 
