@@ -8,7 +8,7 @@ build-backend = "setuptools.build_meta"
 # Only the distribution name differs: the import name and the command are
 # still "grimoire".
 name = "namandu-grimoire"
-version = "0.4.3"
+version = "0.4.4"
 description = "Prompt & tool control plane for the llmcore ecosystem — spells, rituals, runes."
 readme = "README.md"
 requires-python = ">=3.11"
