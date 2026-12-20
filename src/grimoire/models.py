@@ -502,6 +502,9 @@ class CommandSpec(BaseModel):
     # derived from its top-level properties (for signatures and documents);
     # giving both is an error.
     parameters: dict[str, Any] | None = None
+    # Ask function-calling APIs to hold calls to the parameters schema exactly
+    # (OpenAI's ``strict``); emitted in the tool schema only when true.
+    strict: bool = False
     returns: ReturnSpec | None = None
     side_effects: list[str] = Field(default_factory=list)
     risk_level: RiskLevel | None = None

@@ -65,14 +65,14 @@ def command_to_openai_tool_schema(
     function_name: str | None = None,
 ) -> dict[str, Any]:
     """Convert a rune command to an OpenAI-compatible tool/function schema."""
-    return {
-        "type": "function",
-        "function": {
-            "name": function_name or f"{rune.id.replace('/', '__')}__{cmd.name}",
-            "description": cmd.summary or f"{rune.name}: {cmd.name}",
-            "parameters": command_parameters_schema(cmd),
-        },
+    function: dict[str, Any] = {
+        "name": function_name or f"{rune.id.replace('/', '__')}__{cmd.name}",
+        "description": cmd.summary or f"{rune.name}: {cmd.name}",
+        "parameters": command_parameters_schema(cmd),
     }
+    if cmd.strict:
+        function["strict"] = True
+    return {"type": "function", "function": function}
 
 
 __all__ = [

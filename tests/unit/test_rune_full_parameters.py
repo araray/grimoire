@@ -86,3 +86,13 @@ def test_commands_without_parameters_are_unchanged() -> None:
         {"name": "go", "params": [{"name": "n", "type": "integer", "required": True}]}]})
     assert command_parameters_schema(rune.commands[0]) == {
         "type": "object", "properties": {"n": {"type": "integer"}}, "required": ["n"]}
+
+
+def test_strict_is_carried_to_the_tool_schema_only_when_set() -> None:
+    data = copy.deepcopy(RUNE)
+    data["commands"].append({"name": "orders_find", "summary": "Find orders.", "strict": True,
+                             "parameters": {"type": "object", "properties": {}, "additionalProperties": False}})
+    rune = parse_rune(data)
+    strict, plain = (command_to_openai_tool_schema(c, rune, function_name=c.name)["function"] for c in
+                     reversed(rune.commands))
+    assert strict["strict"] is True and "strict" not in plain
