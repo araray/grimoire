@@ -99,6 +99,7 @@ def _parse_commands(raw_commands: list[dict] | None) -> list[CommandSpec]:
                     name=cmd_name,
                     summary=cmd_data.get("summary"),
                     params=params,
+                    parameters=cmd_data.get("parameters"),
                     returns=returns,
                     side_effects=cmd_data.get("side_effects", []),
                     risk_level=cmd_data.get("risk_level"),

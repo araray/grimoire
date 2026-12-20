@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from typing import Any
 
 from grimoire.models import CommandSpec, ParamSpec, RuneSpec
@@ -32,7 +33,14 @@ def param_to_json_schema(param: ParamSpec) -> dict[str, Any]:
 
 
 def command_parameters_schema(cmd: CommandSpec) -> dict[str, Any]:
-    """Convert a rune command's parameters to an object JSON Schema."""
+    """Convert a rune command's parameters to an object JSON Schema.
+
+    A command that declares its full ``parameters`` schema gets it back
+    unchanged (a deep copy), so a tool's contract reaches the model exactly
+    as written.
+    """
+    if cmd.parameters is not None:
+        return copy.deepcopy(cmd.parameters)
     properties: dict[str, Any] = {}
     required: list[str] = []
 
