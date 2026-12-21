@@ -408,6 +408,29 @@ class ParamSpec(BaseModel):
     pattern: str | None = None
 
 
+def _param_from_schema(name: str, schema: Any, required: bool) -> ParamSpec:
+    """A flat summary of one property of a full parameters schema: its name, type and simple constraints."""
+    schema = schema if isinstance(schema, dict) else {}
+    kind = schema.get("type")
+    if isinstance(kind, list):
+        kind = next((k for k in kind if k != "null"), "string")
+    if not isinstance(kind, str):
+        kind = "json"  # a $ref, oneOf or anyOf: no single type
+    enum = schema.get("enum")
+    minimum, maximum = schema.get("minimum"), schema.get("maximum")
+    return ParamSpec(
+        name=name,
+        type=kind,
+        required=required,
+        default=schema.get("default"),
+        description=schema.get("description"),
+        minimum=minimum if isinstance(minimum, (int, float)) else None,
+        maximum=maximum if isinstance(maximum, (int, float)) else None,
+        enum=enum if isinstance(enum, list) and all(isinstance(e, str) for e in enum) else None,
+        pattern=schema.get("pattern") if isinstance(schema.get("pattern"), str) else None,
+    )
+
+
 class ReturnSpec(BaseModel):
     """Return type specification for a rune command."""
 
@@ -472,6 +495,16 @@ class CommandSpec(BaseModel):
     name: str
     summary: str | None = None
     params: list[ParamSpec] = Field(default_factory=list)
+    # The command's arguments as a complete JSON Schema (an object schema), for
+    # contracts that the flat ``params`` cannot express: arrays and their items,
+    # nested objects, ``additionalProperties``, ``$defs``/``$ref``, ``oneOf``,
+    # ``format``. When set, tool schemas use it verbatim and ``params`` is
+    # derived from its top-level properties (for signatures and documents);
+    # giving both is an error.
+    parameters: dict[str, Any] | None = None
+    # Ask function-calling APIs to hold calls to the parameters schema exactly
+    # (OpenAI's ``strict``); emitted in the tool schema only when true.
+    strict: bool = False
     returns: ReturnSpec | None = None
     side_effects: list[str] = Field(default_factory=list)
     risk_level: RiskLevel | None = None
@@ -485,7 +518,19 @@ class CommandSpec(BaseModel):
 
     @model_validator(mode="after")
     def _validate_effects(self) -> "CommandSpec":
-        """Enforce effect/resource contradictions against declared params."""
+        """Derive params from a full ``parameters`` schema, then enforce effect/resource contradictions."""
+        if self.parameters is not None:
+            if self.parameters.get("type") != "object":
+                raise ValueError("parameters must be a JSON Schema of type 'object'")
+            properties = self.parameters.get("properties") or {}
+            if not isinstance(properties, dict):
+                raise ValueError("parameters.properties must be a mapping")
+            required = set(self.parameters.get("required") or [])
+            derived = [_param_from_schema(name, schema, name in required) for name, schema in properties.items()]
+            # params equal to the derivation are this validator's own work, seen again on revalidation.
+            if self.params and self.params != derived:
+                raise ValueError("give either params or parameters, not both")
+            self.params = derived
         if self.effects is None:
             return self
         param_names = {param.name for param in self.params}
